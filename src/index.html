@@ -481,7 +481,9 @@ function dance(t){
     if(collapsed&&k.path&&!k.returning){k.path=null;k.sit=true;}
     if(k.sit){huddle(k,i,t);return;}
     if(k.path){flee(k,i,t);return;}
-    const around=t*.3+i*2.094, beat=t*5, x=Math.cos(around)*3.1, z=Math.sin(around)*3.1;
+    // after sitting, the circle carries on from wherever they were, once they're upright
+    if(k.phase!==undefined){if(k.from)k.phase=Math.atan2(k.root.position.z,k.root.position.x)-t*.3;else k.radius+=(3.1-k.radius)*.01;}
+    const around=t*.3+(k.phase!==undefined?k.phase:i*2.094), beat=t*5, x=Math.cos(around)*(k.radius||3.1), z=Math.sin(around)*(k.radius||3.1);
     k.root.position.set(x,0,z);
     k.root.rotation.y=Math.atan2(-x,-z)+Math.sin(beat*.25)*.7;
     k.hips.position.y=1.08+Math.abs(Math.sin(beat))*.12;
@@ -1111,7 +1113,7 @@ function fly(t){
 
 // physics: tumbling presents and thrown snowballs
 const world=new CANNON.World();world.gravity.set(0,-9.82,0);world.allowSleep=true;world.solver.iterations=12;
-const solidBody=(mass,shape,p,q)=>{const b=new CANNON.Body({mass,shape,linearDamping:.05,angularDamping:.15});b.position.copy(p);if(q)b.quaternion.copy(q);world.addBody(b);return b;};
+const solidBody=(mass,shape,p,q)=>{const b=new CANNON.Body({mass,shape,linearDamping:.05,angularDamping:.15});b.position.copy(p);if(q)b.quaternion.copy(q);b.collisionFilterMask=-1;world.addBody(b);return b;};
 const floor=solidBody(0,new CANNON.Plane(),{x:0,y:0,z:0});floor.quaternion.setFromAxisAngle(new CANNON.Vec3(1,0,0),-Math.PI/2);
 scene.updateMatrixWorld();
 const gifts=pile.children.slice().map(g=>{
@@ -1210,7 +1212,7 @@ function loose(mesh,mass,half,offset){
   const body=new CANNON.Body({mass,linearDamping:.2,angularDamping:.45});
   body.addShape(new CANNON.Box(new CANNON.Vec3(...half)),new CANNON.Vec3(0,offset,0));
   body.position.copy(mesh.position);body.quaternion.copy(mesh.quaternion);
-  body.sleepSpeedLimit=.15;body.sleepTimeLimit=.6;world.addBody(body);body.sleep();pit.push({mesh,body});
+  body.sleepSpeedLimit=.15;body.sleepTimeLimit=.6;body.collisionFilterMask=-1;world.addBody(body);body.sleep();pit.push({mesh,body});
 }
 // log boxes stop short of the crossing tips so the stack doesn't burst apart
 logs.forEach(m=>{const {radiusBottom:r,height:h}=m.geometry.parameters;loose(m,2.2,[r*.72,h*.31,r*.72],-h*.06);});
@@ -1271,7 +1273,8 @@ function puff(at,vel){
   m.frustumCulled=false;m.renderOrder=3;scene.add(m);puffs.push({m,v,chunks,age:0});
 }
 function physics(dt){
-  world.step(1/60,dt,4);
+  // small steps, so a fast snowball cannot skip through a thin wall between two checks
+  world.step(1/240,dt,16);
   gifts.forEach(({holder,body})=>{holder.position.copy(body.position);holder.quaternion.copy(body.quaternion);});
   pit.forEach(({mesh,body})=>{mesh.position.copy(body.position);mesh.quaternion.copy(body.quaternion);});
   for(let i=balls.length-1;i>=0;i--){const b=balls[i], p=b.body.position;b.mesh.position.copy(p);b.mesh.quaternion.copy(b.body.quaternion);b.age+=dt;
@@ -1400,7 +1403,7 @@ function blendPoses(dt){
 function startReturning(){
   const door=inBarn(.2,3.4);
   skeletons.forEach((k,i)=>{
-    if(k.sit){k.sit=false;k.returning=true;k.path=[ringSpot(i,time.value+1)];k.arms.forEach(({b})=>b.rotation.x=0);return;}
+    if(k.sit){k.sit=false;k.phase=Math.atan2(k.root.position.z,k.root.position.x)-time.value*.3;k.radius=Math.hypot(k.root.position.x,k.root.position.z);k.chest.rotation.x=0;k.arms.forEach(({a,b})=>{a.rotation.x=0;b.rotation.x=0;});return;}
     const home=ringSpot(i,time.value+4);
     k.returning=true;k.path=[inBarn(.5,1.6),door.clone(),home];
     if(home.x*door.x+home.z*door.z<0){const side=Math.sign(home.x*-door.z+home.z*door.x)||1;k.path.splice(2,0,V(-door.z,0,door.x).setLength(3.8*side));}
